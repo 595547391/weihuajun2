@@ -1794,6 +1794,19 @@ function aiThink(f, dist, alive){
     case 'teleporter': if(dist>180){ desiredVx=Math.cos(targetAng); desiredVy=Math.sin(targetAng); } else { desiredVx=(Math.random()-0.5)*1.2; desiredVy=(Math.random()-0.5)*1.2; } break;
     default: desiredVx=Math.cos(targetAng); desiredVy=Math.sin(targetAng);
   }
+  // === 同队间距保持：避免同队角色挤在一起 ===
+  const allies = alive.filter(e=>e.team===f.team && e.alive && e!==f);
+  allies.forEach(a=>{
+    const dx = f.x - a.x, dy = f.y - a.y;
+    const d = Math.hypot(dx, dy);
+    const minDist = (f.size + a.size) * 0.6; // 按角色大小算最小间距
+    if (d < minDist && d > 0.1){
+      // 推开（力度按距离反比）
+      const push = (minDist - d) / minDist; // 0~1
+      desiredVx += (dx/d) * push * 1.5;
+      desiredVy += (dy/d) * push * 1.5;
+    }
+  });
   const norm=Math.hypot(desiredVx,desiredVy);
   if(norm>0){ desiredVx/=norm; desiredVy/=norm; }
   f._nx = desiredVx; f._ny = desiredVy;
