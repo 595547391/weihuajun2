@@ -1491,6 +1491,13 @@ function stepFrame(){
     const _meleeAtkR = f.meleeRange && f.meleeRange < f.atkRange ? f.meleeRange : f.atkRange;
     if (f.target && f.target.alive && distToTarget <= _meleeAtkR && f.atkCdTimer <= 0){
       doAttack(f, f.target, distToTarget);
+      // === 末影龙啃咬特效 ===
+      if (f.charId === 'ender_dragon' && f.target){
+        const biteFx = document.createElement('div');
+        biteFx.style.cssText = "position:absolute;width:50px;height:30px;background:radial-gradient(ellipse,rgba(255,0,0,0.5),rgba(255,0,0,0) 70%);border:2px solid #FF0000;border-radius:50%;z-index:95;pointer-events:none;left:"+f.target.x+"px;top:"+f.target.y+"px;transform:translate(-50%,-50%);";
+        document.getElementById('battle-arena').appendChild(biteFx);
+        setTimeout(()=>biteFx.remove(), 200);
+      }
     }
 
     // === 技能（远程+近战通用） ===
@@ -1526,9 +1533,11 @@ function stepFrame(){
       f._witherMinionCd--;
       if (f._witherMinionCd <= 0){
         const myMinions = state.fighters.filter(m=>m.isMinion && m.team===f.team && m.alive);
-        if (myMinions.length < 3){
+        // 半血时召唤上限提高到 4，冷却缩短
+        const maxMinions = f.hp <= f.maxHp*0.5 ? 4 : 3;
+        if (myMinions.length < maxMinions){
           summonMinion(f, 'wither_skeleton');
-          f._witherMinionCd = 500 + Math.random()*300;
+          f._witherMinionCd = f.hp <= f.maxHp*0.5 ? 350 : 500 + Math.random()*300;
         }
       }
     }
@@ -1927,7 +1936,7 @@ function tryUseSkill(f){
       case 'summonVex': summonVex(f); break;
       case 'cleave': case 'smash': case 'sweep': doAOE(f); break;
       case 'fireBreath': fireBreath(f, f.target); break;
-      case 'quake': spawnSonic(f, Math.atan2(f.target.y-f.y, f.target.x-f.x)); break;
+      case 'quake': doQuake(f); break;
       case 'sonicScream': { const _ang=Math.atan2(f.target.y-f.y, f.target.x-f.x); spawnSonic(f,_ang); spawnSonic(f,_ang+0.25); spawnSonic(f,_ang-0.25); break; }
       case 'thorns': doThorns(f); break;
       case 'weakAura': case 'speedAura': case 'healaura': break; // 被动光环走tick
@@ -2292,13 +2301,23 @@ function fireFireball(f, target){
   fb.style.left=f.x+'px'; fb.style.top=f.y+'px';
   arena.appendChild(fb);
   const dx=target.x-f.x, dy=target.y-f.y, d=Math.hypot(dx,dy)||1;
-  let ax=f.x, ay=f.y;
+  let ax=f.x, ay=f.y, frame=0;
   const anim = () => {
+    frame++;
     ax += dx/d*9; ay += dy/d*9;
     fb.style.left=ax+'px'; fb.style.top=ay+'px';
+    // 火球尾迹粒子
+    if (frame % 2 === 0){
+      spawnFX('particle', ax - dx/d*15, ay - dy/d*15, {color:'#FF6600', count:1});
+    }
     for(const t of state.fighters){
-      if(t.team!==f.team && t.alive && Math.hypot(t.x-ax, t.y-ay)<28){
-        explodeAt(ax, ay, f.dmg*1.5, f.team); fb.remove(); return;
+      if(t.team!==f.team && t.alive && Math.hypot(t.x-ax, t.y-ay)<32){ // 28→32
+        // Boss 火球爆炸范围加大
+        explodeAt(ax, ay, f.dmg*1.5, f.team);
+        if (f.section === 'boss'){
+          spawnFX('ring', ax, ay, {color:'#FF6600', radius:60});
+        }
+        fb.remove(); return;
       }
     }
     if(ax<0||ax>state.arena.w||ay<0||ay>state.arena.h){ fb.remove(); return; }
@@ -2727,9 +2746,10 @@ function fireLaser(f, target){
 
 function doFangs(f){
   if(!f.target||!f.target.alive) return;
-  // 唤魔者召唤三排尖牙，从地下穿刺
+  // Boss 专属：尖刺更多
+  const count = f.section === 'boss' ? 8 : 5;
   const arena = document.getElementById('battle-arena');
-  for (let i=0; i<5; i++){
+  for (let i=0; i<count; i++){
     setTimeout(()=>{
       if (!state.battleRunning || !f.target.alive) return;
       const fx = f.target.x + (Math.random()-0.5)*80;
@@ -2751,14 +2771,54 @@ function doFangs(f){
       setTimeout(()=>{
         // 伤害目标附近
         state.fighters.forEach(t=>{
-          if(t.team!==f.team && t.alive && Math.hypot(t.x-fx, t.y-fy)<40){
+          if(t.team!==f.team && t.alive && Math.hypot(t.x-fx, t.y-fy)<45){ // 40→45
             hit(f, t, Math.round(f.dmg*0.8), false);
+            // 坚守者专属：尖刺带深色粒子
+            if (f.charId === 'warden'){
+              spawnFX('particle', fx, fy, {color:'#8A2BE2', count:2});
+            }
           }
         });
         tooth.remove();
       }, 300);
-    }, i*120);
+    }, i*100); // 120→100 更快
   }
+}
+
+function doQuake(f){
+  if(!f.target||!f.target.alive) return;
+  const arena = document.getElementById('battle-arena');
+  // 地波：从坚守者位置向目标方向扩散的环形冲击波
+  const ang = Math.atan2(f.target.y-f.y, f.target.x-f.x);
+  
+  // 1. 地面震动效果（全屏短暂抖动）
+  const shake = document.createElement('div');
+  shake.style.cssText = "position:absolute;top:0;left:0;width:"+state.arena.w+"px;height:"+state.arena.h+"px;background:radial-gradient(circle at "+f.x+"px "+f.y+"px, rgba(139,69,19,0.3), transparent 60%);z-index:90;pointer-events:none;";
+  arena.appendChild(shake);
+  setTimeout(()=>shake.remove(), 300);
+  
+  // 2. 扩散的地波环
+  for(let i=0; i<3; i++){
+    setTimeout(()=>{
+      if(!f.alive) return;
+      const ring = document.createElement('div');
+      ring.style.cssText = "position:absolute;width:20px;height:20px;background:radial-gradient(circle,rgba(139,69,19,0.6),rgba(139,69,19,0) 70%);border:3px solid #8B4513;border-radius:50%;z-index:92;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);transition:all 0.4s ease-out;";
+      arena.appendChild(ring);
+      setTimeout(()=>{ ring.style.width=(120+i*40)+'px'; ring.style.height=(120+i*40)+'px'; ring.style.opacity='0'; }, 10);
+      setTimeout(()=>ring.remove(), 450);
+      
+      // 3. 地波伤害：范围内所有敌人
+      state.fighters.forEach(t=>{
+        if(t.team!==f.team && t.alive && Math.hypot(t.x-f.x, t.y-f.y) < 120+i*40){
+          hit(f, t, Math.round(f.dmg*0.5), false);
+          // 击退
+          const pushAng = Math.atan2(t.y-f.y, t.x-f.x);
+          t.vx += Math.cos(pushAng)*8; t.vy += Math.sin(pushAng)*8;
+        }
+      });
+    }, i*150);
+  }
+  playSound('explode');
 }
 
 function checkEnd(){
