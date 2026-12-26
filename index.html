@@ -386,7 +386,7 @@ const MOBS = [
   { id:'elder_guardian', name:'远古守卫者', maxHp:160, dmg:18, spd:0.75, range:260, cd:60, size:68, ai:'turret', charId:'elder_guardian',
     sprite:'<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="3" y="2" width="10" height="9" fill="#556B2F"/><rect x="3" y="2" width="10" height="1" fill="#6B8E3F"/><rect x="3" y="10" width="10" height="1" fill="#3A4A1F"/><rect x="5" y="4" width="2" height="3" fill="#00FFFF"/><rect x="9" y="4" width="2" height="3" fill="#00FFFF"/><rect x="5" y="4" width="1" height="1" fill="#FFF"/><rect x="9" y="4" width="1" height="1" fill="#FFF"/><rect x="4" y="7" width="8" height="2" fill="#3A4A1F"/><rect x="5" y="9" width="2" height="2" fill="#708090"/><rect x="9" y="9" width="2" height="2" fill="#708090"/><rect x="1" y="5" width="2" height="1" fill="#556B2F"/><rect x="13" y="5" width="2" height="1" fill="#556B2F"/><rect x="2" y="8" width="1" height="2" fill="#556B2F"/><rect x="13" y="8" width="1" height="2" fill="#556B2F"/></svg>',
     skills:[{n:'激光束',t:'laser',d:'直线激光穿透'},{n:'挖掘疲劳',t:'weaken',d:'虚弱光环'}] },
-  { id:'ender_dragon', name:'末影龙Boss', maxHp:300, dmg:30, spd:0.85, range:280, cd:60, size:82, ai:'charger', meleeRange:90, charId:'ender_dragon', section:'boss',
+  { id:'ender_dragon', name:'末影龙Boss', maxHp:500, dmg:35, spd:0.85, range:280, cd:60, size:82, ai:'charger', meleeRange:90, charId:'ender_dragon', section:'boss',
     sprite:'<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="2" y="3" width="12" height="8" fill="#151525"/><rect x="2" y="3" width="12" height="1" fill="#252535"/><rect x="2" y="10" width="12" height="1" fill="#050515"/><rect x="4" y="5" width="2" height="2" fill="#FF00FF"/><rect x="10" y="5" width="2" height="2" fill="#FF00FF"/><rect x="4" y="5" width="1" height="1" fill="#FFF"/><rect x="10" y="5" width="1" height="1" fill="#FFF"/><rect x="5" y="7" width="6" height="1" fill="#330033"/><rect x="3" y="11" width="2" height="3" fill="#151525"/><rect x="11" y="11" width="2" height="3" fill="#151525"/><rect x="0" y="4" width="2" height="3" fill="#151525"/><rect x="14" y="4" width="2" height="3" fill="#151525"/><rect x="1" y="3" width="1" height="1" fill="#FF00FF"/><rect x="14" y="3" width="1" height="1" fill="#FF00FF"/></svg>',
     skills:[{n:'龙息火球',t:'fireball',d:'爆炸火球'},{n:'龙冲撞',t:'charge',d:'高速冲撞'},{n:'龙息喷射',t:'fireBreath',d:'范围龙息'}] },
   { id:'vex', name:'悦灵', maxHp:35, dmg:10, spd:1.6, range:36, cd:32, size:42,
@@ -1498,17 +1498,18 @@ function stepFrame(){
         const dd = Math.hypot(ddx, ddy);
         if (dd < 20){
           f._returningHome = false;
-          // 到家 → 连吐两口龙息再继续
-          if (f.target && f.target.alive){ fireBreath(f, f.target); setTimeout(()=>fireBreath(f,f.target), 200); }
+          // 到家 → 吐一口龙息（同步，避免异步打错目标）
+          if (f.target && f.target.alive && f.target.alive){ fireBreath(f, f.target); }
           // 重置 home（战斗过程中龙可能需要转移阵地）
           f._homeX = f.x; f._homeY = f.y;
+          f._returningDefense = 0; // 到家清除减伤
         } else {
-          // override AI 往家走
+          // override AI 往家走（aiThink 的 _returningHome 保护会跳过）
           f._nx = ddx/(dd||1); f._ny = ddy/(dd||1);
-          // 设置 wanderingTimer 让 aiThink 下次进不来
-          f.wanderTimer = 120;
           // 跳过普攻：回家路上不啃
           if (f.atkCdTimer <= 0 && distToTarget <= (f.meleeRange||90)) f.atkCdTimer = 30;
+          // 回家期间减伤 50%（hit-and-run 保护）
+          f._returningDefense = 0.5;
         }
       }
     }
@@ -1535,7 +1536,7 @@ function stepFrame(){
         spawnSonic(f, Math.atan2(f.target.y-f.y, f.target.x-f.x));
         spawnSonic(f, Math.atan2(f.target.y-f.y, f.target.x-f.x)+0.25);
         spawnSonic(f, Math.atan2(f.target.y-f.y, f.target.x-f.x)-0.25);
-        f._wardenThunderCd = 120;
+        f._wardenThunderCd = 200;
       }
     }
 
@@ -1893,7 +1894,7 @@ function spawnSonic(f, ang){
     state.fighters.forEach(t=>{
       if (!t.alive || t.team===f.team) return;
       const d = Math.hypot(t.x-x, t.y-y);
-      if (d < 22){ hit(f, t, Math.round(f.dmg*0.6), false, true); }
+      if (d < 22){ hit(f, t, Math.round(f.dmg*0.4), false, true); }
     });
     if (life++ > 60 || x<0 || x>2000 || y<0 || y>2000){
       clearInterval(iv); wave.remove();
@@ -2043,6 +2044,10 @@ function doThorns(target, attacker){
   playSound('punch');
 }
 function hit(attacker, target, dmg, isCrit=false, isSpecial=false){
+  // 末影龙回家期间减伤
+  if (target.charId==='ender_dragon' && target._returningDefense){
+    dmg = Math.round(dmg * target._returningDefense);
+  }
   if(!target||!target.alive) return;
   const _tSkills=(target.skills||[]).map(s=>s.t);
   if (_tSkills.includes('armor')) dmg = Math.round(dmg*0.7);
@@ -2266,8 +2271,8 @@ function doPotion(f){
 function doCharge(f, target){
   if(!target||!target.alive) return;
   const dx=target.x-f.x, dy=target.y-f.y, d=Math.hypot(dx,dy)||1;
-  const dashDx = dx/d*16, dashDy = dy/d*16;
-  let steps = 18, s = 0;
+  const dashDx = dx/d*18, dashDy = dy/d*18;
+  let steps = 22, s = 0;
   const anim = () => {
     s++;
     f.x += dashDx; f.y += dashDy;
@@ -2277,10 +2282,12 @@ function doCharge(f, target){
     if (state.battleRunning){
       for(const t of state.fighters){
         if(t.team!==f.team && t.alive && Math.hypot(t.x-f.x, t.y-f.y)<40){
-          hit(f, t, Math.round(f.dmg*1.8), true);
+          hit(f, t, Math.round(f.dmg*2.0), true);
           const k = Math.atan2(dy,dx);
           t.vx += Math.cos(k)*14; t.vy += Math.sin(k)*14;
-          if(f.ai==='charger'){ playSound('explode'); explodeAt(f.x,f.y,f.dmg*1.2,f.team); markDead(f); }
+          // 普通 charger 撞人后自杀（冲锋猪等）；Boss 不自杀
+          if(f.ai==='charger' && f.section!=='boss'){ playSound('explode'); explodeAt(f.x,f.y,f.dmg*1.2,f.team); markDead(f); }
+          else if(f.ai==='charger' && f.section==='boss'){ playSound('explode'); explodeAt(f.x,f.y,f.dmg*0.8,f.team); }
           return;
         }
       }
@@ -2418,10 +2425,10 @@ function fireBreath(f, target){
   const tx = target.x-f.x, ty = target.y-f.y;
   const d = Math.hypot(tx,ty)||1;
   // 龙息：一条锥形伤害 + 紫色粒子
-  for(let i=0;i<3;i++){
+  for(let i=0;i<5;i++){
     const breath = document.createElement('div');
     breath.className='fx';
-    const spread = (i-1)*0.2; // -0.2, 0, +0.2 扩散
+    const spread = (i-2)*0.15; // -0.3, -0.15, 0, +0.15, +0.3 扩散
     const speed = 6 + Math.random()*2;
     breath.style.width='16px'; breath.style.height='16px';
     breath.style.background='radial-gradient(circle,#6600CC 30%,#FF00FF 70%,transparent 100%)';
@@ -2438,9 +2445,9 @@ function fireBreath(f, target){
       breath.style.left=(bx-8)+'px'; breath.style.top=(by-8)+'px';
       // 路径上伤害判定
       state.fighters.forEach(e=>{
-        if(e.team!==f.team && e.alive && Math.hypot(e.x-bx,e.y-by)<25){
-          hit(f, e, Math.round(f.dmg*0.5), false, true);
-          e.witherTicks = Math.max(e.witherTicks||0, 120);
+        if(e.team!==f.team && e.alive && Math.hypot(e.x-bx,e.y-by)<30){
+          hit(f, e, Math.round(f.dmg*0.7), false, true);
+          e.witherTicks = Math.max(e.witherTicks||0, 150);
         }
       });
       if(frame>40 || bx<-30||bx>state.arena.w+30||by<-30||by>state.arena.h+30){ breath.remove(); return; }
