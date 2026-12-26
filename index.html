@@ -1427,6 +1427,21 @@ function stepFrame(){
     f.x += f.vx * moveSpeed;
     f.y += f.vy * moveSpeed;
 
+    // === 同队物理碰撞分离（大的不动，只推小的）===
+    state.fighters.forEach(o => {
+      if (o.id === f.id || !o.alive || o.team !== f.team) return;
+      // 只推 size 较小的那个，避免互相推抵消
+      if (f.size > o.size) return;
+      const dx = f.x - o.x, dy = f.y - o.y;
+      const d = Math.hypot(dx, dy);
+      const minDist = (f.size + o.size) * 0.8;
+      if (d < minDist && d > 0.1){
+        const push = (minDist - d) * 1.5; // 额外力度
+        f.x += (dx/d) * push;
+        f.y += (dy/d) * push;
+      }
+    });
+
     // === 面向 ===
     if (Math.abs(f.vx)+Math.abs(f.vy) > 0.05){
       const targetAng = Math.atan2(f.vy, f.vx);
