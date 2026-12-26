@@ -309,6 +309,17 @@
     <div class="settings-toggle"><span class="toggle-label">显示伤害数字</span><div class="toggle-switch on" onclick="toggleSetting('showDamage')"><div class="toggle-thumb"></div></div></div>
     <div class="settings-toggle"><span class="toggle-label">显示角色名字</span><div class="toggle-switch on" onclick="toggleSetting('showNames')"><div class="toggle-thumb"></div></div></div>
     <div class="settings-toggle"><span class="toggle-label">暗色背景</span><div class="toggle-switch" onclick="toggleSetting('darkMode')"><div class="toggle-thumb"></div></div></div>
+    <div class="settings-toggle"><span class="toggle-label">显示技能名</span><div class="toggle-switch" onclick="toggleSetting('showSkillText')"><div class="toggle-thumb"></div></div></div>
+    <div class="settings-toggle"><span class="toggle-label">自动开战</span><div class="toggle-switch" onclick="toggleSetting('autoStart')"><div class="toggle-thumb"></div></div></div>
+    <div style="margin-top:16px;padding:10px;background:rgba(255,255,255,0.05);border-radius:8px;">
+      <div style="color:#FFD700;font-size:14px;margin-bottom:8px;text-align:center;">战斗速度</div>
+      <div style="display:flex;gap:8px;justify-content:center;">
+        <button class="mc-btn" style="padding:6px 14px;font-size:10px;" onclick="setBattleSpeed(0.5)">0.5x</button>
+        <button class="mc-btn green" style="padding:6px 14px;font-size:10px;" onclick="setBattleSpeed(1)">1x</button>
+        <button class="mc-btn" style="padding:6px 14px;font-size:10px;" onclick="setBattleSpeed(2)">2x</button>
+        <button class="mc-btn" style="padding:6px 14px;font-size:10px;" onclick="setBattleSpeed(3)">3x</button>
+      </div>
+    </div>
     <div style="margin-top:22px;text-align:center;">
       <button class="mc-btn green" onclick="hideSettings()" style="padding:10px 28px;">完成</button>
     </div>
@@ -988,7 +999,7 @@ elytra:
 /* ============ 游戏状态 ============ */
 let state = {
   fighters: [], nextId: 1, selectedChar: null, selectedTeam: 'a', battleRunning: false,
-  settings: { showHpBar:true, showHpText:false, showDamage:true, showNames:true, darkMode:false },
+  settings: { showHpBar:true, showHpText:false, showDamage:true, showNames:true, darkMode:false, battleSpeed:1, showSkillText:false, autoStart:false },
   arena: { w:600, h:400 }, section: 'mobs',
   stuckTimer: new Map(), // 卡住检测
   lastPositions: new Map()
@@ -1002,8 +1013,10 @@ function showScreen(n){
 function showSettings(){ document.getElementById('settings-overlay').style.display='flex'; syncSettingsUI(); }
 function hideSettings(){ document.getElementById('settings-overlay').style.display='none'; }
 function toggleSetting(k){ state.settings[k]=!state.settings[k]; syncSettingsUI(); if(k==='darkMode') document.getElementById('brightness-overlay').style.opacity = state.settings.darkMode ? .5 : 0; }
+function setBattleSpeed(v){ state.settings.battleSpeed = v; syncSettingsUI(); }
+function getBattleSpeed(){ return state.settings.battleSpeed || 1; }
 function syncSettingsUI(){
-  const map = { showHpBar:'showHpBar', showHpText:'showHpText', showDamage:'showDamage', showNames:'showNames', darkMode:'darkMode' };
+  const map = { showHpBar:'showHpBar', showHpText:'showHpText', showDamage:'showDamage', showNames:'showNames', darkMode:'darkMode', showSkillText:'showSkillText', autoStart:'autoStart' };
   document.querySelectorAll('.toggle-switch').forEach((el,i)=>{ el.classList.toggle('on', Object.values(state.settings)[i]); });
   // 实时更新已上场角色的显示
   state.fighters.forEach(f => updateFighterDisplay(f));
@@ -1297,6 +1310,7 @@ function tick(){
 
 function stepFrame(){
   const alive = state.fighters.filter(f=>f.alive);
+  const speedMul = getBattleSpeed(); // 战斗速度倍率
 
   // 被动光环 tick（healaura/witherAura/weakAura/enchanted）
   alive.forEach(f=>{
@@ -1312,21 +1326,26 @@ function stepFrame(){
     if (ps.includes('witherAura')){
       alive.forEach(t=>{
         if(t.team!==f.team&&t.alive&&Math.hypot(t.x-f.x,t.y-f.y)<110&&Math.random()<0.02){
-          t.witherTicks=(t.witherTicks||0)+160;
+          t.witherTicks=Math.min((t.witherTicks||0)+160, 400); // 上限 400 帧
         }
       });
     }
     if (ps.includes('weakAura')||ps.includes('enchanted')){
       alive.forEach(t=>{
         if(t.team!==f.team&&t.alive&&Math.hypot(t.x-f.x,t.y-f.y)<100&&Math.random()<0.025){
-          t.weakenTicks=(t.weakenTicks||0)+150;
+          t.weakenTicks=Math.min((t.weakenTicks||0)+150, 300); // 上限 300 帧
         }
       });
     }
     if (ps.includes('speedAura')){
+      f.auraTick = (f.auraTick||0)+1;
       alive.forEach(a=>{
         if(a.team===f.team&&a.alive&&a!==f&&Math.hypot(a.x-f.x,a.y-f.y)<130){
-          a.vx *= 1.05; a.vy *= 1.05;
+          // 每 60 帧加一次速度（避免每帧无限叠加）
+          if (f.auraTick % 60 === 0){
+            a.vx += 0.3; a.vy += 0.3;
+            spawnFX('particle',a.x,a.y-20,{color:'#FFD700',count:1});
+          }
         }
       });
     }
@@ -1349,6 +1368,15 @@ function stepFrame(){
 
   alive.forEach(f => {
     if (f.weakenTicks > 0) f.weakenTicks--;
+    if (f.witherTicks > 0){
+      f.witherTicks--;
+      // 凋零效果：每 30 帧扣一次血
+      if (f.witherTicks % 30 === 0){
+        f.hp -= 3;
+        spawnFX('particle', f.x, f.y-20, {color:'#000', count:1});
+        if (f.hp <= 0){ f.hp = 0; f.alive = false; markDead(f); return; }
+      }
+    }
     const speedMul = f.weakenTicks>0 ? 0.4 : 1.0;
 
     // aura/support：没队友时也要选敌人当 target（不能空，不然不动）
@@ -1389,7 +1417,7 @@ function stepFrame(){
     const vmag = Math.hypot(f.vx, f.vy);
     if (vmag > 2.5){ f.vx = f.vx/vmag*2.5; f.vy = f.vy/vmag*2.5; }
 
-    const moveSpeed = f.spd * speedMul;
+    const moveSpeed = f.spd * speedMul * (f.weakenTicks>0 ? 0.4 : 1.0);
     f.x += f.vx * moveSpeed;
     f.y += f.vy * moveSpeed;
 
@@ -1449,9 +1477,9 @@ function stepFrame(){
         if (el) el.style.opacity = (Math.floor(f.summonLife/8)%2===0) ? '0.4' : '1';
       }
     }
-    if (f.atkCdTimer > 0) f.atkCdTimer--;
-    if (f.skillCdTimer > 0) f.skillCdTimer--;
-    if (f.teleportCd > 0) f.teleportCd--;
+    if (f.atkCdTimer > 0) f.atkCdTimer -= speedMul;
+    if (f.skillCdTimer > 0) f.skillCdTimer -= speedMul;
+    if (f.teleportCd > 0) f.teleportCd -= speedMul;
 
     // === 普攻 ===
     const _meleeAtkR = f.meleeRange && f.meleeRange < f.atkRange ? f.meleeRange : f.atkRange;
