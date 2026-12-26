@@ -1942,39 +1942,39 @@ function spawnSonic(f, ang){
     const ring = document.createElement('div');
     ring.style.cssText = "position:absolute;width:20px;height:20px;background:radial-gradient(circle,rgba(0,255,255,0.6),rgba(0,255,255,0) 70%);border:2px solid #00FFFF;border-radius:50%;z-index:95;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);transition:all 0.4s ease-out;";
     arena.appendChild(ring);
-    setTimeout(()=>{ ring.style.width='200px'; ring.style.height='200px'; ring.style.opacity='0'; }, 10);
+    setTimeout(()=>{ ring.style.width='250px'; ring.style.height='250px'; ring.style.opacity='0'; }, 10); // 200→250
     setTimeout(()=>ring.remove(), 450);
     
     // 2. 紫色辉光（坚守者本体）
     const glow = document.createElement('div');
-    glow.style.cssText = "position:absolute;width:100px;height:100px;background:radial-gradient(circle,rgba(138,43,226,0.4),rgba(138,43,226,0) 70%);border-radius:50%;z-index:90;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);";
+    glow.style.cssText = "position:absolute;width:120px;height:120px;background:radial-gradient(circle,rgba(138,43,226,0.5),rgba(138,43,226,0) 70%);border-radius:50%;z-index:90;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);";
     arena.appendChild(glow);
     setTimeout(()=>glow.remove(), 500);
     
     // 3. 音波核心（更亮更大）
     const wave = document.createElement('div');
-    wave.style.cssText = "position:absolute;width:22px;height:22px;background:radial-gradient(circle,#FFF,#00FFFF 40%,#0088AA 80%);border-radius:50%;box-shadow:0 0 20px #00FFFF,0 0 40px #00FFFF,0 0 60px #8A2BE2;z-index:100;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);";
+    wave.style.cssText = "position:absolute;width:26px;height:26px;background:radial-gradient(circle,#FFF,#00FFFF 40%,#0088AA 80%);border-radius:50%;box-shadow:0 0 25px #00FFFF,0 0 50px #00FFFF,0 0 70px #8A2BE2;z-index:100;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);";
     arena.appendChild(wave);
     
     let life=0, x=f.x, y=f.y;
     const iv = setInterval(()=>{
-      const spd = 8;
+      const spd = 9; // 8→9
       x += Math.cos(ang) * spd;
       y += Math.sin(ang) * spd;
       wave.style.left = x+'px'; wave.style.top = y+'px';
       // 多粒子尾迹
-      spawnFX('particle', x, y, {color:'#00FFFF', count:2});
-      spawnFX('particle', x, y, {color:'#8A2BE2', count:1});
+      spawnFX('particle', x, y, {color:'#00FFFF', count:3});
+      spawnFX('particle', x, y, {color:'#8A2BE2', count:2});
       // 伤害路径上的敌人
       state.fighters.forEach(t=>{
         if (!t.alive || t.team===f.team) return;
         const d = Math.hypot(t.x-x, t.y-y);
-        if (d < 26){ hit(f, t, Math.round(f.dmg*0.4), false, true); }
+        if (d < 28){ hit(f, t, Math.round(f.dmg*0.4), false, true); }
       });
-      if (life++ > 60 || x<0 || x>2000 || y<0 || y>2000){
+      if (life++ > 70 || x<0 || x>2000 || y<0 || y>2000){ // 60→70
         clearInterval(iv); wave.remove();
       }
-    }, 18);
+    }, 16); // 18→16
     playSound('laser');
     return;
   }
@@ -2372,27 +2372,47 @@ function doCharge(f, target){
   const dx=target.x-f.x, dy=target.y-f.y, d=Math.hypot(dx,dy)||1;
   const dashDx = dx/d*18, dashDy = dy/d*18;
   let steps = 22, s = 0;
+  
+  // === Boss 冲刺专属：前摇 ===
+  if (f.section === 'boss'){
+    const arena = document.getElementById('battle-arena');
+    const windup = document.createElement('div');
+    windup.style.cssText = "position:absolute;width:80px;height:80px;background:radial-gradient(circle,rgba(255,255,255,0.4),rgba(255,200,0,0.2) 50%,transparent);border-radius:50%;z-index:95;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);";
+    arena.appendChild(windup);
+    setTimeout(()=>windup.remove(), 250);
+  }
+  
   const anim = () => {
     s++;
     f.x += dashDx; f.y += dashDy;
     f.x = Math.max(28, Math.min(state.arena.w-28, f.x));
     f.y = Math.max(28, Math.min(state.arena.h-28, f.y));
     updateFighterDisplay(f);
+    
+    // === Boss 冲刺尾迹 ===
+    if (f.section === 'boss' && s % 2 === 0){
+      spawnFX('particle', f.x - dashDx*2, f.y - dashDy*2, {color: f.charId==='ender_dragon' ? '#FF00FF' : '#FFAA00', count:2});
+    }
+    
     if (state.battleRunning){
       for(const t of state.fighters){
-        if(t.team!==f.team && t.alive && Math.hypot(t.x-f.x, t.y-f.y)<40){
+        if(t.team!==f.team && t.alive && Math.hypot(t.x-f.x, t.y-f.y)<45){ // 40→45
           hit(f, t, Math.round(f.dmg*2.0), true);
           const k = Math.atan2(dy,dx);
-          t.vx += Math.cos(k)*14; t.vy += Math.sin(k)*14;
+          t.vx += Math.cos(k)*16; t.vy += Math.sin(k)*16; // 14→16 击退更强
           // 普通 charger 撞人后自杀（冲锋猪等）；Boss 不自杀
           if(f.ai==='charger' && f.section!=='boss'){ playSound('explode'); explodeAt(f.x,f.y,f.dmg*1.2,f.team); markDead(f); }
-          else if(f.ai==='charger' && f.section==='boss'){ playSound('explode'); explodeAt(f.x,f.y,f.dmg*0.8,f.team); }
+          else if(f.ai==='charger' && f.section==='boss'){ 
+            playSound('explode'); 
+            explodeAt(f.x,f.y,f.dmg*0.8,f.team); 
+            // Boss 撞人后加冲击波特效
+            spawnFX('ring', f.x, f.y, {color:'#FFAA00', radius:50});
+          }
           return;
         }
       }
     }
     if(s>=steps){
-      // 没撞到就停
       return;
     }
     if(state.battleRunning) requestAnimationFrame(anim);
@@ -2523,33 +2543,43 @@ function fireBreath(f, target){
   const arena = document.getElementById('battle-arena');
   const tx = target.x-f.x, ty = target.y-f.y;
   const d = Math.hypot(tx,ty)||1;
+  
+  // === 末影龙专属：龙息前摇动画 ===
+  if (f.charId === 'ender_dragon'){
+    // 紫色蓄力光环
+    const chargeFx = document.createElement('div');
+    chargeFx.style.cssText = "position:absolute;width:60px;height:60px;background:radial-gradient(circle,rgba(255,0,255,0.6),rgba(102,0,204,0.3) 70%,transparent);border-radius:50%;z-index:95;pointer-events:none;left:"+f.x+"px;top:"+f.y+"px;transform:translate(-50%,-50%);";
+    arena.appendChild(chargeFx);
+    setTimeout(()=>chargeFx.remove(), 300);
+  }
+  
   // 龙息：一条锥形伤害 + 紫色粒子
-  for(let i=0;i<5;i++){
+  for(let i=0;i<7;i++){ // 5→7 粒子
     const breath = document.createElement('div');
     breath.className='fx';
-    const spread = (i-2)*0.15; // -0.3, -0.15, 0, +0.15, +0.3 扩散
-    const speed = 6 + Math.random()*2;
-    breath.style.width='16px'; breath.style.height='16px';
-    breath.style.background='radial-gradient(circle,#6600CC 30%,#FF00FF 70%,transparent 100%)';
+    const spread = (i-3)*0.12; // -0.36, -0.24, -0.12, 0, +0.12, +0.24, +0.36
+    const speed = 7 + Math.random()*2;
+    breath.style.width='18px'; breath.style.height='18px'; // 16→18
+    breath.style.background='radial-gradient(circle,#6600CC 20%,#FF00FF 50%,#FF66FF 80%,transparent 100%)';
     breath.style.borderRadius='50%';
-    breath.style.boxShadow='0 0 14px #FF00FF';
+    breath.style.boxShadow='0 0 18px #FF00FF, 0 0 30px #CC00FF';
     breath.style.left=f.x+'px'; breath.style.top=f.y+'px';
     arena.appendChild(breath);
     let bx=f.x, by=f.y, frame=0;
     const dx = tx/d, dy = ty/d;
     const anim = () => {
       frame++;
-      bx += dx*speed + spread*(-dy)*2;
-      by += dy*speed + spread*(dx)*2;
-      breath.style.left=(bx-8)+'px'; breath.style.top=(by-8)+'px';
+      bx += dx*speed + spread*(-dy)*2.5;
+      by += dy*speed + spread*(dx)*2.5;
+      breath.style.left=(bx-9)+'px'; breath.style.top=(by-9)+'px';
       // 路径上伤害判定
       state.fighters.forEach(e=>{
-        if(e.team!==f.team && e.alive && Math.hypot(e.x-bx,e.y-by)<30){
-          hit(f, e, Math.round(f.dmg*0.7), false, true);
-          e.witherTicks = Math.max(e.witherTicks||0, 150);
+        if(e.team!==f.team && e.alive && Math.hypot(e.x-bx,e.y-by)<32){
+          hit(f, e, Math.round(f.dmg*0.8), false, true); // 0.7→0.8
+          e.witherTicks = Math.max(e.witherTicks||0, 180); // 150→180
         }
       });
-      if(frame>40 || bx<-30||bx>state.arena.w+30||by<-30||by>state.arena.h+30){ breath.remove(); return; }
+      if(frame>60 || bx<-30||bx>state.arena.w+30||by<-30||by>state.arena.h+30){ breath.remove(); return; } // 40→60
       requestAnimationFrame(anim);
     };
     requestAnimationFrame(anim);
@@ -2560,58 +2590,71 @@ function fireBreath(f, target){
 function fireWitherHead(f, target){
   if(!target||!target.alive) return;
   const arena = document.getElementById('battle-arena');
-  const h = document.createElement('div');
-  h.className='fx';
-  h.style.width='28px'; h.style.height='28px';
-  h.style.background='radial-gradient(circle at 50% 50%, #000 25%, #222 55%, #444 85%, transparent 100%)';
-  h.style.borderRadius='50%';
-  h.style.boxShadow='0 0 18px #000, 0 0 30px #222, inset 0 0 10px #000';
-  h.style.border='1px solid #111';
-  h.style.left=f.x+'px'; h.style.top=f.y+'px';
-  arena.appendChild(h);
-  // 黑色凋灵粒子尾巴
-  const tail = [];
-  for(let i=0;i<5;i++){
-    const p = document.createElement('div');
-    p.className='fx';
-    p.style.width='6px'; p.style.height='6px';
-    p.style.background='#111'; p.style.borderRadius='50%';
-    p.style.boxShadow='0 0 6px #000';
-    arena.appendChild(p); tail.push(p);
-  }
-  let bx=f.x, by=f.y, tid=target.id, speed=4.5, frame=0;
-  const anim = () => {
-    frame++;
-    const t = state.fighters.find(x=>x.id===tid);
-    if(!t||!t.alive){ h.remove(); tail.forEach(p=>p.remove()); return; }
-    const dx=t.x-bx, dy=t.y-by, d=Math.hypot(dx,dy)||1;
-    // 转向追踪（带点蛇形）
-    const jitter = Math.sin(frame*0.15)*0.3;
-    bx += (dx/d + jitter*(-dy/d))*speed;
-    by += (dy/d + jitter*(dx/d))*speed;
-    h.style.left=(bx-14)+'px'; h.style.top=(by-14)+'px';
-    // 更新粒子尾巴
-    tail.forEach((p,i)=>{
-      const a = (frame-i*3)*0.3;
-      const px = bx - Math.cos(a)*8 - 3;
-      const py = by - Math.sin(a)*8 - 3;
-      p.style.left=px+'px'; p.style.top=py+'px';
-      p.style.opacity = 0.7 - i*0.12;
-    });
-    if(d<24){
-      // 爆炸 + 凋零 + 黑色凋灵云
-      explodeAt(bx,by,Math.round(f.dmg*0.9),f.team);
-      state.fighters.forEach(e=>{
-        if(e.team!==f.team && e.alive && Math.hypot(e.x-bx,e.y-by)<90){
-          e.witherTicks = Math.max(e.witherTicks||0, 120); // 6 秒凋零
-        }
-      });
-      h.remove(); tail.forEach(p=>p.remove()); return;
+  
+  // === 凋灵半血形态：头颅分裂 ===
+  const isEnraged = f.hp <= f.maxHp*0.5;
+  const headCount = isEnraged ? 3 : 1; // 半血时 3 个头
+  
+  for (let headIdx = 0; headIdx < headCount; headIdx++){
+    const h = document.createElement('div');
+    h.className='fx';
+    h.style.width='28px'; h.style.height='28px';
+    h.style.background='radial-gradient(circle at 50% 50%, #000 25%, #222 55%, #444 85%, transparent 100%)';
+    h.style.borderRadius='50%';
+    h.style.boxShadow='0 0 18px #000, 0 0 30px #222, inset 0 0 10px #000';
+    h.style.border='1px solid #111';
+    h.style.left=f.x+'px'; h.style.top=f.y+'px';
+    arena.appendChild(h);
+    
+    // 黑色凋灵粒子尾巴
+    const tail = [];
+    for(let i=0;i<6;i++){ // 5→6
+      const p = document.createElement('div');
+      p.className='fx';
+      p.style.width='7px'; p.style.height='7px';
+      p.style.background='#111'; p.style.borderRadius='50%';
+      p.style.boxShadow='0 0 8px #000';
+      arena.appendChild(p); tail.push(p);
     }
-    if(bx<-40||bx>state.arena.w+40||by<-40||by>state.arena.h+40){ h.remove(); tail.forEach(p=>p.remove()); return; }
+    
+    // 分裂头颅的偏移角度
+    const offsetAng = headIdx === 0 ? 0 : (headIdx === 1 ? 0.3 : -0.3);
+    let bx=f.x, by=f.y, tid=target.id, speed=5.5, frame=0; // 4.5→5.5
+    const anim = () => {
+      frame++;
+      const t = state.fighters.find(x=>x.id===tid);
+      if(!t||!t.alive){ h.remove(); tail.forEach(p=>p.remove()); return; }
+      const dx=t.x-bx, dy=t.y-by, d=Math.hypot(dx,dy)||1;
+      // 转向追踪（带点蛇形）
+      const jitter = Math.sin(frame*0.15)*0.3;
+      bx += (dx/d + jitter*(-dy/d) + offsetAng*(-dy/d))*speed;
+      by += (dy/d + jitter*(dx/d) + offsetAng*(dx/d))*speed;
+      h.style.left=(bx-14)+'px'; h.style.top=(by-14)+'px';
+      // 更新粒子尾巴
+      tail.forEach((p,i)=>{
+        const a = (frame-i*3)*0.3;
+        const px = bx - Math.cos(a)*9 - 3;
+        const py = by - Math.sin(a)*9 - 3;
+        p.style.left=px+'px'; p.style.top=py+'px';
+        p.style.opacity = 0.8 - i*0.12;
+      });
+      if(d<26){ // 24→26
+        // 爆炸 + 凋零 + 黑色凋灵云
+        explodeAt(bx,by,Math.round(f.dmg*0.9),f.team);
+        state.fighters.forEach(e=>{
+          if(e.team!==f.team && e.alive && Math.hypot(e.x-bx,e.y-by)<100){ // 90→100
+            e.witherTicks = Math.max(e.witherTicks||0, 150); // 120→150
+          }
+        });
+        // 爆炸特效
+        spawnFX('ring', bx, by, {color:'#000', radius:60});
+        h.remove(); tail.forEach(p=>p.remove()); return;
+      }
+      if(bx<-40||bx>state.arena.w+40||by<-40||by>state.arena.h+40){ h.remove(); tail.forEach(p=>p.remove()); return; }
+      requestAnimationFrame(anim);
+    };
     requestAnimationFrame(anim);
-  };
-  requestAnimationFrame(anim);
+  }
 }
 
 
