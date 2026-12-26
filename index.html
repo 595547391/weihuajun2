@@ -1058,9 +1058,14 @@ function resizeArena(){
 
 function resetFighterPos(f){
   const a = state.arena;
-  if (f.team==='a'){ f.x = 50 + Math.random()*(a.w*0.3 - 100); }
-  else { f.x = a.w*0.7 + Math.random()*(a.w*0.3 - 50); }
-  f.y = 50 + Math.random()*(a.h - 100);
+  // 随机位置，但避开同队已有角色（避免重叠连在一起）
+  let tries = 0;
+  do {
+    if (f.team==='a'){ f.x = 50 + Math.random()*(a.w*0.3 - 100); }
+    else { f.x = a.w*0.7 + Math.random()*(a.w*0.3 - 50); }
+    f.y = 50 + Math.random()*(a.h - 100);
+    tries++;
+  } while (tries < 10 && state.fighters.some(o => o.id !== f.id && o.team === f.team && o.alive && Math.hypot(o.x - f.x, o.y - f.y) < 50));
   f.vx = 0; f.vy = 0;
   // 开局随便朝一个方向，stepFrame 里有目标会自动朝敌人
   f.angle = Math.random() * Math.PI * 2;
@@ -2564,7 +2569,9 @@ function fireBreath(f, target){
     setTimeout(()=>chargeFx.remove(), 300);
   }
   
-  // 龙息：一条锥形伤害 + 紫色粒子
+  // 龙息：固定 10 伤害，同一敌人只命中一次（穿透但不叠加）
+  // === 关键：全局 hitSet，跨 7 个粒子共享（同一敌人只扣一次血）===
+  const globalHitSet = new Set();
   for(let i=0;i<7;i++){ // 5→7 粒子
     const breath = document.createElement('div');
     breath.className='fx';
@@ -2583,11 +2590,13 @@ function fireBreath(f, target){
       bx += dx*speed + spread*(-dy)*2.5;
       by += dy*speed + spread*(dx)*2.5;
       breath.style.left=(bx-9)+'px'; breath.style.top=(by-9)+'px';
-      // 路径上伤害判定
+      // 路径上伤害判定：20px 内，固定 10 伤害，同一敌人只命中一次
       state.fighters.forEach(e=>{
-        if(e.team!==f.team && e.alive && Math.hypot(e.x-bx,e.y-by)<32){
-          hit(f, e, Math.round(f.dmg*0.6), false, true); // 削弱: 0.8→0.6
-          e.witherTicks = Math.max(e.witherTicks||0, 180); // 150→180
+        if(e.team!==f.team && e.alive && !globalHitSet.has(e.id) && Math.hypot(e.x-bx,e.y-by)<20){
+          globalHitSet.add(e.id); // 标记已命中
+          hit(f, e, 10, false, true); // 固定 10 伤害
+          e.witherTicks = Math.max(e.witherTicks||0, 120);
+          spawnFX('particle', e.x, e.y-20, {color:'#FF00FF', count:2});
         }
       });
       if(frame>60 || bx<-30||bx>state.arena.w+30||by<-30||by>state.arena.h+30){ breath.remove(); return; } // 40→60
